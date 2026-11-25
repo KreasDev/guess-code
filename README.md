@@ -1,6 +1,6 @@
 # Guess the Code — Solver con EDA
 
-Resuelve el juego **"Guess the Code / Crack the Code"** (variante de Mastermind)
+Resuelve el juego **"Guess the Code / Crack the Code"**
 con una metaheurística **EDA** (Estimation of Distribution Algorithm).
 
 Config objetivo (dificultad difícil): **5 posiciones, 9 valores** (8 colores + VACÍO),
