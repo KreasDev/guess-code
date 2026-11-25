@@ -72,6 +72,17 @@ PEG_MIN_AREA_REF = 300   # px (a 1080x2340) para que un blob cuente como peg
 WHITE_MED = 160          # mediana de brillo del blob > WHITE_MED -> blanco; si no, gris (negro)
 NEUTRAL_MAX_CHROMA = 45  # un peg (gris/blanco) es casi neutro: max(RGB)-min(RGB) < esto
 
+# Deteccion de FIN DE PARTIDA (el dialogo atenua el tablero y puede falsear la
+# lectura de pegs). Dos señales robustas:
+#  - La fila secreta (arriba) pasa de "?" (gris) a colores al terminar la partida.
+#  - El dialogo de victoria muestra una estrella amarilla ("You Win!").
+SECRET_FX0, SECRET_FX1 = 0.15, 0.82      # caja de la fila secreta (arriba)
+SECRET_FY0, SECRET_FY1 = 0.095, 0.145
+SECRET_SAT_FRAC = 0.01                   # fraccion saturada > esto -> secreta revelada
+WIN_FX0, WIN_FX1 = 0.33, 0.67            # caja central del dialogo
+WIN_FY0, WIN_FY1 = 0.33, 0.52
+WIN_STAR_FRAC = 0.01                      # fraccion de amarillo puro -> estrella de victoria
+
 # Tamaño de pantalla detectado en runtime (lo rellena _init_screen)
 _W = 1080
 _H = 2340
@@ -204,6 +215,25 @@ def read_feedback(img: np.ndarray, row: int) -> Tuple[int, int]:
     return blacks, whites
 
 
+def secret_revealed(img: np.ndarray) -> bool:
+    """True si la fila secreta (arriba) muestra colores (la partida termino)."""
+    h, w = img.shape[:2]
+    reg = img[int(SECRET_FY0 * h):int(SECRET_FY1 * h),
+              int(SECRET_FX0 * w):int(SECRET_FX1 * w)]
+    chroma = reg.max(axis=2) - reg.min(axis=2)
+    return float((chroma > 60).mean()) > SECRET_SAT_FRAC
+
+
+def win_star(img: np.ndarray) -> bool:
+    """True si hay una estrella amarilla ('You Win!') en el centro."""
+    h, w = img.shape[:2]
+    reg = img[int(WIN_FY0 * h):int(WIN_FY1 * h),
+              int(WIN_FX0 * w):int(WIN_FX1 * w)]
+    r, g, b = reg[:, :, 0], reg[:, :, 1], reg[:, :, 2]
+    yellow = (r > 180) & (g > 170) & (b < 110) & ((r - g) < 45)
+    return float(yellow.mean()) > WIN_STAR_FRAC
+
+
 # Botones para encadenar partidas (fracciones de pantalla)
 OKAY_FXY = (0.498, 0.575)   # boton OKAY del dialogo "You Win!/Try Again!"
 NEW_FXY = (0.905, 0.067)    # boton NEW (arriba-derecha)
@@ -229,14 +259,26 @@ def play_one_game(verbose: bool = True) -> Tuple[bool, int, Tuple[int, ...]]:
         enter_guess(guess, attempt)
         press_ok(attempt)
 
-        nb, nw = read_feedback(screenshot(), attempt)
-        if verbose:
-            print(format_turn(attempt, guess, nb, nw, solver.last_diag), flush=True)
+        img = screenshot()
+        nb, nw = read_feedback(img, attempt)
 
-        if nb == POSITIONS:
+        # Deteccion de victoria robusta: al ganar, el juego saca "You Win!" y
+        # ATENUA el tablero, por lo que los pegs pueden leerse (0,0). Señales fiables:
+        # la secreta se revela arriba (si pasa antes del intento 12 -> ganamos, porque
+        # solo se pierde al agotar los 12); y en el 12, la estrella amarilla.
+        revealed = secret_revealed(img)
+        won = (nb == POSITIONS
+               or (revealed and attempt < MAX_ATTEMPTS)
+               or (revealed and attempt == MAX_ATTEMPTS and win_star(img)))
+        if won:
+            nb, nw = POSITIONS, 0
             if verbose:
+                print(format_turn(attempt, guess, nb, nw, solver.last_diag), flush=True)
                 print(f"  >>> RESUELTO en {attempt} intentos. Solucion = {guess}\n", flush=True)
             return True, attempt, guess
+
+        if verbose:
+            print(format_turn(attempt, guess, nb, nw, solver.last_diag), flush=True)
         history.append((guess, nb, nw))
 
     if verbose:
