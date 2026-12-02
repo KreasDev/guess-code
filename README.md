@@ -1,77 +1,80 @@
-# Guess the Code — Solver con EDA
+# Guess Code — descubrimiento de canicas con una metaheurística (EDA)
 
-Resuelve el juego **"Guess the Code / Crack the Code"**
-con una metaheurística **EDA** (Estimation of Distribution Algorithm).
+Este repo tiene **dos partes**:
 
-Config objetivo (dificultad difícil): **5 posiciones, 9 valores** (8 colores + VACÍO),
-**repeticiones permitidas**, **12 intentos**.
+1. **El programa de la práctica** (`guesscode_eda.py`) — el entregable. Descubre una
+   combinación secreta de 5 posiciones con un **EDA**, usando como función objetivo
+   el **número de aciertos exactos** (0–5). El usuario introduce la secreta; la
+   metaheurística solo consulta la función objetivo, nunca la secreta.
+2. **El extra** (`solver.py` + `connector_adb.py`) — resuelve el **juego real**
+   "Guess the Code" (variante de Mastermind, con pistas de *negros y blancos* y
+   límite de 12 intentos) y hasta lo juega solo en un Android por ADB. Va más allá
+   de lo que pide la práctica.
 
-## Archivos
-
-| Archivo | Qué es |
-|---|---|
-| `solver.py` | **El solver EDA** (lo relevante para la clase). Autónomo: incluye el algoritmo, un simulador para probarlo y un banco de pruebas. No depende del teléfono. |
-| `connector_adb.py` | **Extra**: conecta el solver al juego real en un Android por ADB (lo juega solo). |
+Valores (0–8): `0 Vacío · 1 Rojo · 2 Azul · 3 Verde · 4 Amarillo · 5 Naranja · 6 Morado · 7 Rosa · 8 Negro`.
+Espacio de búsqueda: 9⁵ = 59 049 (repeticiones y varios vacíos permitidos).
 
 ## Requisitos
 
 ```
-pip install numpy pillow
+pip install numpy matplotlib       # programa de la práctica
+pip install pillow                 # además, para el conector del extra
 ```
 
-Para el conector (extra): `adb` instalado y un teléfono Android con depuración USB.
+---
 
-## Cómo correr el SOLVER (lo principal)
+## 1) Programa de la práctica — `guesscode_eda.py`
 
-Una partida de ejemplo (paso a paso) + un banco de pruebas de N partidas:
+**Función objetivo** (independiente de la metaheurística): `f(x)` = nº de posiciones
+que coinciden exactamente con la secreta (0–5). Se maximiza hasta 5.
+
+**Cómo correrlo:**
 
 ```
-python solver.py           # 300 partidas por defecto
+python guesscode_eda.py               # interactivo: pide la secreta
+python guesscode_eda.py 1 2 0 4 1     # ejecuta con esa secreta (sin input)
+python guesscode_eda.py exp           # experimento: 10 secretas x 5 semillas = 50 ejecuciones
+```
+
+Qué muestra: la mejor solución por generación, las **iteraciones**, las
+**evaluaciones** de la función objetivo, el **tiempo**, y guarda la **gráfica de
+convergencia** (`convergencia.png`). El modo `exp` imprime la tabla de las 50
+ejecuciones, la guarda en `resultados_50.csv` y calcula promedios, desviación
+estándar y % de éxito.
+
+**El EDA (Alternativa C):** matriz de probabilidades **5×9** inicializada a 1/9.
+Cada generación: muestrea una población → evalúa `f` → selecciona los mejores
+(truncamiento) → reestima las probabilidades (con **suavizado de Laplace**) y las
+mezcla con tasa de aprendizaje → repite hasta `f=5` o el límite de generaciones.
+
+### Parámetros (`ParametrosEDA`)
+
+| Parámetro | Valor | Justificación |
+|---|---|---|
+| Población `N` | 200 | Buena diversidad por generación; el coste de evaluar es mínimo. |
+| Selección `M` | 100 (50 %) | Truncamiento equilibrado exploración/convergencia. |
+| `alpha` (aprendizaje) | 0.3 | Actualización incremental para no colapsar el modelo (anti-convergencia prematura). |
+| `eps` (Laplace) | 1.0 | Evita probabilidades 0 y mantiene diversidad. |
+| `max_generaciones` | 200 | Límite de seguridad (en la práctica converge en ~7). |
+
+> Son los parámetros que usamos en el proyecto. Con esta función objetivo
+> (separable por posición) el EDA converge muy rápido; una población menor
+> reduciría el nº de evaluaciones si se desea.
+
+---
+
+## 2) Extra — juego real (Mastermind): `solver.py` + `connector_adb.py`
+
+Aquí la función objetivo es distinta: el juego devuelve **negros** (color y posición
+correctos) y **blancos** (color correcto, posición incorrecta), y hay solo 12
+intentos. El solver busca candidatos **consistentes** con todas las pistas.
+
+```
+python solver.py           # 300 partidas simuladas + métricas
 python solver.py 50        # 50 partidas
+python connector_adb.py 5  # juega 5 partidas reales en el teléfono (requiere ADB)
 ```
 
-Verás, por turno: el **intento**, la **retroalimentación** (negros/blancos),
-los **candidatos consistentes** restantes y el **fitness** (0 = consistente),
-y al final la solución y las métricas (% resueltas, intentos medios).
-
-Usarlo desde tu propio código:
-
-```python
-from solver import EDASolver, GameConfig, EDAParams
-
-solver = EDASolver(GameConfig(), EDAParams())
-history = []                              # lista de (intento, negros, blancos)
-guess = solver.propose_guess(history)     # pide el siguiente intento
-# ... juegas 'guess', obtienes (negros, blancos) ...
-history.append((guess, negros, blancos))
-# repites hasta negros == 5
-```
-
-### Parámetros del EDA (`EDAParams`)
-`population` (N), `selected` (M, truncamiento), `alpha` (tasa de aprendizaje),
-`eps` (Laplace), `pool_target`, `max_gen`, `w_n`/`w_b` (pesos del fitness),
-`selection` (`"random"` o `"minimax"`).
-
-## Cómo correr el CONECTOR (extra, juega el teléfono real)
-
-1. Conecta el teléfono por USB con **depuración USB** autorizada.
-2. En el juego, activa en *Settings*: **Allow Repeats = ON** y **Allow Empty Spaces = ON**.
-3. Abre una partida **difícil nueva** (5 posiciones).
-4. Ejecuta:
-
-```
-python connector_adb.py        # 1 partida
-python connector_adb.py 5      # 5 partidas seguidas
-```
-
-El conector usa coordenadas en **fracciones de pantalla** (detecta la resolución
-con `wm size`), así que debería funcionar en otros dispositivos con el mismo layout.
-Lee la retroalimentación detectando los *pegs* por visión (detección de blobs).
-
-## Cómo funciona (resumen)
-
-- El EDA mantiene una **matriz 5×9** de probabilidades `P[posición][color]`.
-- Cada turno: muestrea candidatos → los evalúa con un **fitness de inconsistencia**
-  contra el historial (0 = compatible con todas las pistas) → se queda con los
-  mejores → reestima la matriz (con Laplace y tasa de aprendizaje) → repite.
-- Juega un candidato **consistente**; cada pista recorta el espacio hasta dar con la secreta.
+El conector usa coordenadas en **fracciones de pantalla**, lee los *pegs* por visión
+(detección de blobs) y detecta la victoria por el diálogo "You Win!".
+En *Settings* del juego: **Allow Repeats = ON** y **Allow Empty Spaces = ON**.
